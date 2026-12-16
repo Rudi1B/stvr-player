@@ -150,7 +150,7 @@
       view._upd = function () { disp.textContent = view.q + '_'; };
       view._upd();
       var kb = el('div', 'grid gk');
-      var keys = 'abcdefghijklmnopqrstuvwxyz0123456789áäčďéíĺľňóôŕšťúýž'.split('');
+      var keys = 'abcdefghijklmnopqrstuvwxyz0123456789'.split('');
       keys.forEach(function (k) {
         kb.appendChild(tile('ltr', k, '', function () {
           if (view.q.length < 40) { view.q += k; view._upd(); }
