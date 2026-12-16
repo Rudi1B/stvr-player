@@ -119,22 +119,12 @@
     },
 
     shows: function (view, my, focus) {
+      if (view.items && view.items.length) { drawShows(view, focus); return; }
+      view.items = [];
+      view.page = 0;
+      view.more = true;
       loading(my);
-      var qs = 'shows?cat=' + encodeURIComponent(view.cat || '') + '&l=' + encodeURIComponent(view.l || '');
-      api(qs).then(function (d) {
-        if (my !== rid) return;
-        app.innerHTML = '';
-        if (!d.shows.length) { app.appendChild(el('div', 'msg', 'Nič sa nenašlo.')); return; }
-        var g = el('div', 'grid g3');
-        d.shows.forEach(function (s) {
-          var title = s.title.length > 90 ? s.title.slice(0, 90) + '...' : s.title;
-          g.appendChild(tile('', title, '', function () {
-            go({ type: 'eps', title: s.title, show: s.id, page: 1 });
-          }));
-        });
-        app.appendChild(g);
-        focusAt(focus);
-      }).catch(function (e) { errorView(my, e, view); });
+      loadShows(view, my, focus);
     },
 
     eps: function (view, my, focus) {
@@ -155,45 +145,83 @@
 
     search: function (view, my, focus) {
       app.innerHTML = '';
-      var inp = el('input', 'nav');
-      inp.type = 'search';
-      inp.placeholder = 'Napíš aspoň 3 znaky a stlač OK';
-      inp.value = view.q || '';
-      app.appendChild(inp);
-      var box = el('div');
-      app.appendChild(box);
-      inp.onkeydown = function (ev) {
-        if (ev.keyCode === 13) {
-          ev.preventDefault();
-          var q = inp.value.trim();
-          if (q.length < 3) { box.innerHTML = ''; box.appendChild(el('div', 'msg', 'Zadaj aspoň 3 znaky.')); return; }
-          view.q = q;
-          view.page = 1;
-          runSearch(view, box, my, inp);
-        }
-      };
-      if (view.q) runSearch(view, box, my, inp); else inp.focus();
+      var disp = el('div', 'qbox');
+      app.appendChild(disp);
+      view._upd = function () { disp.textContent = view.q + '_'; };
+      view._upd();
+      var kb = el('div', 'grid gk');
+      var keys = 'abcdefghijklmnopqrstuvwxyz0123456789áäčďéíĺľňóôŕšťúýž'.split('');
+      keys.forEach(function (k) {
+        kb.appendChild(tile('ltr', k, '', function () {
+          if (view.q.length < 40) { view.q += k; view._upd(); }
+        }));
+      });
+      app.appendChild(kb);
+      var row = el('div', 'grid g3');
+      row.style.marginTop = '22px';
+      row.appendChild(tile('big', 'Medzera', '', function () {
+        if (view.q.length < 40 && view.q.slice(-1) !== ' ') { view.q += ' '; view._upd(); }
+      }));
+      row.appendChild(tile('big', 'Zmazať', '', function () { view.q = view.q.slice(0, -1); view._upd(); }));
+      row.appendChild(tile('big', 'Hľadať', '', function () {
+        var q = view.q.trim();
+        if (q.length < 3) { disp.textContent = 'Aspoň 3 znaky: ' + view.q + '_'; return; }
+        go({ type: 'results', title: 'Výsledky: ' + q, q: q, page: 1 });
+      }));
+      app.appendChild(row);
+      focusAt(focus || 0);
+    },
+
+    results: function (view, my, focus) {
+      loading(my);
+      api('search?q=' + encodeURIComponent(view.q) + '&page=' + view.page + '&limit=24').then(function (d) {
+        if (my !== rid) return;
+        listEpisodes(view, d, focus, '');
+      }).catch(function (e) { errorView(my, e, view); });
     }
   };
 
-  function runSearch(view, box, my, inp) {
-    box.innerHTML = '';
-    box.appendChild(el('div', 'msg', 'Hľadám...'));
-    api('search?q=' + encodeURIComponent(view.q) + '&page=' + view.page + '&limit=24').then(function (d) {
+  function loadShows(view, my, focus) {
+    var next = view.page + 1;
+    var after = view.items.length ? view.items[view.items.length - 1].id : '';
+    var qs = 'shows?cat=' + encodeURIComponent(view.cat || '') + '&l=' + encodeURIComponent(view.l || '') +
+      '&page=' + next + (after ? '&after=' + after : '');
+    api(qs).then(function (d) {
       if (my !== rid) return;
-      box.innerHTML = '';
-      if (!d.episodes.length) { box.appendChild(el('div', 'msg', 'Nič sa nenašlo.')); return; }
-      box.appendChild(el('div', 'msg', 'Nájdených: ' + d.results));
-      var g = el('div', 'grid g4');
-      d.episodes.forEach(function (ep) { g.appendChild(episodeTile(ep, '')); });
-      box.appendChild(g);
-      pagerTiles(box, d, view, function () { runSearch(view, box, my, inp); });
-      var list = navEls();
-      if (list.length > 1) list[1].focus();
-    }).catch(function (e) {
-      box.innerHTML = '';
-      box.appendChild(el('div', 'msg', 'Chyba: ' + e.message));
+      var seen = {};
+      view.items.forEach(function (s) { seen[s.id] = 1; });
+      var added = 0;
+      d.shows.forEach(function (s) {
+        if (!seen[s.id]) { view.items.push(s); seen[s.id] = 1; added++; }
+      });
+      view.page = next;
+      view.more = d.hasMore && added > 0;
+      drawShows(view, focus);
+    }).catch(function (e) { errorView(my, e, view); });
+  }
+  function drawShows(view, focus) {
+    app.innerHTML = '';
+    if (!view.items.length) { app.appendChild(el('div', 'msg', 'Nič sa nenašlo.')); return; }
+    var g = el('div', 'grid g3');
+    view.items.forEach(function (s) {
+      var title = s.title.length > 90 ? s.title.slice(0, 90) + '...' : s.title;
+      g.appendChild(tile('', title, '', function () {
+        go({ type: 'eps', title: s.title, show: s.id, page: 1 });
+      }));
     });
+    app.appendChild(g);
+    if (view.more) {
+      var row = el('div', 'grid g3');
+      row.style.marginTop = '22px';
+      row.appendChild(tile('big', 'Načítať ďalšie', 'Zatiaľ: ' + view.items.length, function () {
+        var my2 = ++rid;
+        var old = view.items.length;
+        app.appendChild(el('div', 'msg', 'Načítavam...'));
+        loadShows(view, my2, old);
+      }));
+      app.appendChild(row);
+    }
+    focusAt(focus);
   }
 
   function episodeTile(ep, showId) {
@@ -236,6 +264,8 @@
     var sid = showId || ep.series;
     var page = 'https://www.stvr.sk/televizia/archiv/' + sid + '/' + ep.id;
     playerOpen = true;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    document.body.classList.add('playing');
     history.pushState({ player: 1 }, '');
     playerEl.classList.remove('hidden');
     pinfo.innerHTML = '';
@@ -284,6 +314,7 @@
     playerOpen = false;
     destroyVideo();
     playerEl.classList.add('hidden');
+    document.body.classList.remove('playing');
     var f = stack[stack.length - 1];
     if (f) focusAt(f.focus);
   }
@@ -342,7 +373,7 @@
 
   document.addEventListener('keydown', function (ev) {
     var k = ev.keyCode;
-    var inInput = ev.target && ev.target.tagName === 'INPUT';
+    var inInput = false;
     if (playerOpen) {
       if (k === 13 || k === 32 || k === 415 || k === 19 || k === 179) { toggle(); ev.preventDefault(); }
       else if (k === 37 || k === 412) { seek(-10); ev.preventDefault(); }
@@ -351,6 +382,13 @@
       else if (k === 40) { changeQuality(1); ev.preventDefault(); }
       else if (k === 461 || k === 27 || k === 8 || k === 413) { history.back(); ev.preventDefault(); }
       return;
+    }
+    var curv = stack[stack.length - 1].v;
+    if (curv.type === 'search' && curv._upd) {
+      if (ev.key && ev.key.length === 1 && !ev.ctrlKey && !ev.altKey && !ev.metaKey && curv.q.length < 40) {
+        curv.q += ev.key.toLowerCase(); curv._upd(); ev.preventDefault(); return;
+      }
+      if (k === 8 && curv.q.length > 0) { curv.q = curv.q.slice(0, -1); curv._upd(); ev.preventDefault(); return; }
     }
     if (k === 461 || k === 27 || (k === 8 && !inInput)) { history.back(); ev.preventDefault(); return; }
     if (inInput && (k === 37 || k === 39)) return;
