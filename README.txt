@@ -7,4 +7,4 @@ STVR PLAYER – prototyp 0.2
 
 
 DÔLEŽITÉ
-Toto je technický prototyp na osobné účely, nie hotová aplikácia na automatické prehliadanie archívu STVR.
+Toto je technický prototyp na osobné účely, umožnuje prehrávať obsah rtvs archívu na smart tv s malou ram, kde bezny archiv nebezi,
